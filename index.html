@@ -69,7 +69,7 @@ details{font-size:14px;color:var(--muted);margin-bottom:10px}summary{cursor:poin
 <section><small>✦ &nbsp; JOHTO &nbsp; ✦</small><h1>Nightfall</h1><p id="subtitle">Polished Crystal 3.3.0</p>
 <button id="play" class="primary" hidden>Play</button><p id="privacy" hidden>Your game and saves stay on this device. Export a backup before clearing site data.</p><p id="status">Opening Nightfall…</p><p id="error" hidden></p>
 <noscript>Turn on JavaScript to play Nightfall.</noscript></section></div>
-<div id="menu" hidden><section><small>NIGHTFALL · WEB 10</small><h2>Paused</h2>
+<div id="menu" hidden><section><small>NIGHTFALL · WEB 11</small><h2>Paused</h2>
 <button id="resume" class="primary">Resume</button>
 <label>Camera<select id="camera"><option value="2">Upright 2.5D</option><option value="1">Extended 2D</option><option value="0">Classic</option></select></label>
 <label>Controls <span id="pct"></span><input type="range" id="ink" min="15" max="100"></label>
@@ -211,8 +211,99 @@ function apply(){
   $('pad0').style.opacity=opacity/100;$('pad1').style.opacity=Math.min(1,.79+opacity*.0021);
   $('pct').textContent=opacity+'%';if(volume)volume.gain.value=soundOn?.75:0
 }
+/* Portrait map connections: reconstruct off-screen rows from the cartridge,
+   never change game state. The original hardware-loaded strip is authoritative. */
+function makeConnectionRenderer(engine, ramPointer=1122872, anchorAddress=1089371, lcdAddress=1089455) {
+  const rom=new Uint8Array(engine.memory.buffer,engine.rom(),2097152).slice();
+  const groups=0x25*0x4000, attrs=0x26*0x4000, cache=new Map();
+  const word=(a,p)=>a[p]|a[p+1]<<8;
+  const signed=x=>x<128?x:x-256;
+  const pack=[0,255,1,2,3,254,128,7,192,127,4,15,31,63,8,252];
+  const flip=x=>{x=(x&85)<<1|(x>>>1)&85;x=(x&51)<<2|(x>>>2)&51;return (x<<4|x>>>4)&255};
+  const supported=rom[0x24ae]===0xc5&&rom[0x24af]===0x05&&word(rom,groups)===0x4054&&word(rom,groups+2)===0x40c4;
+  function decompress(p,count) {
+    const out=[];const end=(p&~0x3fff)+0x4000;
+    const byte=()=>{if(p>=end)throw Error('map compressed stream');return rom[p++]};
+    while(out.length<=count){
+      const op=byte();if(op===255)return out.length===count?Uint8Array.from(out):null;
+      if(op>=252){const n=byte()+1;let b=0;for(let i=0;i<n;i++){if(!(i&1))b=byte();const v=i&1?b&15:b>>4;out.push(op===252?v<<4:op===253?pack[v]:v)}continue}
+      let c=op>>5,n=(op&31)+1;
+      if(c===7){c=(op>>2)&7;n=((op&3)<<8|byte())+1}
+      if(c===0){while(n--)out.push(byte())}
+      else if(c===1){const v=byte();for(let i=0;i<n+1;i++)out.push(v)}
+      else if(c===2){const a=byte(),b=byte();for(let i=0;i<n+2;i++)out.push(i&1?b:a)}
+      else if(c===3){while(n--)out.push(0)}
+      else {const a=byte();let k=a&128?out.length+a-256:(a<<8|byte());while(n--){if(k<0||k>=out.length)throw Error('map copy');const v=out[k];out.push(c===5?flip(v):v);k+=c===6?-1:1}}
+    }return null;
+  }
+  function get(g,m){
+    const id=g*256+m;if(cache.has(id))return cache.get(id);
+    if(!supported||g<1||g>42||m<1)return null;
+    const start=word(rom,groups+2*(g-1)),end=g===42?start+7:word(rom,groups+2*g);
+    const entry=start+7*(m-1);if(entry>=end||entry<0x4000||entry+7>0x8000)return null;
+    const hp=groups+entry-0x4000,ap=word(rom,hp+2);
+    if(ap<0x4000||ap>=0x8000)return null;
+    const p=attrs+ap-0x4000,border=rom[p],h=rom[p+1],w=rom[p+2],bank=rom[p+3],addr=word(rom,p+4);
+    if(!w||!h||w*h>1300||!bank||bank>=128||addr<0x4000||addr>=0x8000)return null;
+    let blocks;try{blocks=decompress(bank*0x4000+addr-0x4000,w*h)}catch{return null}if(!blocks)return null;
+    const map={id,p,w,h,border,tileset:rom[hp],blocks,connections:[]};
+    let q=p+10;for(const dir of [8,4,2,1])if(rom[p+9]&dir){map.connections.push({dir,g:rom[q],m:rom[q+1],y:signed(rom[q+8]),x:signed(rom[q+9])});q+=12}
+    cache.set(id,map);return map;
+  }
+  const plans=new Map();
+  function plan(map){
+    if(plans.has(map.id))return plans.get(map.id);
+    const W=map.w+6,H=map.h+6;let north=0,south=0;const adjacent=[];
+    for(const c of map.connections){const n=get(c.g,c.m);if(!n||n.tileset!==map.tileset)continue;
+      const x=c.dir===2?-n.w:c.dir===1?map.w:-c.x/2,y=c.dir===8?-n.h:c.dir===4?map.h:-c.y/2;
+      if(!Number.isInteger(x)||!Number.isInteger(y))continue;
+      adjacent.push({n,x,y});north=Math.max(north,-y-3);south=Math.max(south,y+n.h-map.h-3);
+    }
+    north=Math.min(8,Math.max(0,north));south=Math.min(8,Math.max(0,south));
+    let capacity=Math.floor(1300/W)-H;
+    if(capacity<1||!adjacent.length||!north&&!south){plans.set(map.id,null);return null}
+    let top=0,bottom=0;while(capacity>0&&(top<north||bottom<south)){
+      if(top<north&&(bottom>=south||top<=bottom))top++;else bottom++;capacity--;
+    }
+    const rows=new Uint8Array(W*(H+top+bottom));rows.fill(map.border);
+    for(let y=-top;y<H+bottom;y++)for(let x=0;x<W;x++){
+      if(y>=0&&y<H)continue;
+      for(const {n,x:nx,y:ny} of adjacent){const u=x-3-nx,v=y-3-ny;
+        if(u>=0&&u<n.w&&v>=0&&v<n.h){const b=n.blocks[v*n.w+u];rows[(y+top)*W+x]=b||n.border;break}}
+    }
+    const result={W,H,top,bottom,rows};plans.set(map.id,result);return result;
+  }
+  function draw(height,mode){
+    if(!supported||height<=144||!mode)return engine.draw(height,mode);
+    const mem=new Uint8Array(engine.memory.buffer),dv=new DataView(mem.buffer);
+    if(ramPointer+4>mem.length||lcdAddress>=mem.length||(mem[lcdAddress]&0x91)!==0x81)return engine.draw(height,mode);
+    const base=dv.getUint32(ramPointer,true);if(base<0x10000||base+0x8000>mem.length)return engine.draw(height,mode);
+    const r=mem.subarray(base,base+0x8000),m=get(r[0x1cac],r[0x1cad]);
+    if(!m||r[0x119c]!==m.tileset||r[0x11a0]!==m.border||r[0x11a1]!==m.h||r[0x11a2]!==m.w)return engine.draw(height,mode);
+    for(let i=3;i<10;i++)if(r[0x11a0+i]!==rom[m.p+i])return engine.draw(height,mode);
+    const p=plan(m);if(!p)return engine.draw(height,mode);
+    const anchor=dv.getUint16(anchorAddress,true),offset=anchor-0xc8a4;
+    if(offset<0||offset>=p.W*p.H)return engine.draw(height,mode);
+    // Keep every real tile in the hardware map exactly as it was. Only add
+    // rows beyond its three-block connection strip, using the actual ROM.
+    const backup=r.slice(0x8a4,0x8a4+p.rows.length),oldHeight=r[0x11a1];
+    p.rows.set(backup.subarray(0,p.W*p.H),p.top*p.W);
+    try{
+      r.set(p.rows,0x8a4);r[0x11a1]=m.h+p.top+p.bottom;
+      dv.setUint16(anchorAddress,anchor+p.top*p.W,true);
+      return engine.draw(height,mode);
+    }finally{
+      const current=new Uint8Array(engine.memory.buffer);
+      current.set(backup,base+0x8a4);current[base+0x11a1]=oldHeight;
+      new DataView(current.buffer).setUint16(anchorAddress,anchor,true);
+    }
+  }
+  return {draw,get,plan};
+}
+let connectionRenderer;
+
 function render(){
-  const m=E.draw(H,mode),w=m===2?320:160,h=w*H/160;
+  const m=connectionRenderer?connectionRenderer.draw(H,mode):E.draw(H,mode),w=m===2?320:160,h=w*H/160;
   style=m;
   const contrast=!!E.contrast();
   if($('pad0').hidden!==contrast)$('pad0').hidden=contrast;
@@ -359,7 +450,7 @@ async function install(){
   try{
     await navigator.serviceWorker.register('./worker.js', {scope:'./'});
     await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(reject,12000))]);
-    const cache=await caches.open('nightfall-web-v10');
+    const cache=await caches.open('nightfall-web-v11');
     for(const file of ['index.html','manifest.json','icon.png']){
       if(!(await cache.match(new URL(file,location.href).href)))throw Error();
     }
@@ -377,6 +468,7 @@ async function prepare(cart){
     if(digest!=='6404f67c8130240264456de99519c806e375f7b10e7a54026a92109a182dd2b2')throw Error('Choose your original polishedcrystal-3.3.0.gbc or Crystal.gbc.');
   }
   E=await createEngine(from64($('wasm').textContent),cart);
+  connectionRenderer=makeConnectionRenderer(E);
   let restored=false;
   try{
     let d=JSON.parse(localStorage.getItem(base)||'null');
