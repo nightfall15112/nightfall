@@ -88,7 +88,7 @@ details{font-size:14px;color:var(--muted);margin-bottom:10px}summary{cursor:poin
 <section><small>✦ &nbsp; JOHTO &nbsp; ✦</small><h1>Nightfall</h1><p id="subtitle">Polished Crystal 3.3.0</p>
 <button id="play" class="primary" hidden>Play</button><p id="privacy" hidden>Your game and saves stay on this device. Export a backup before clearing site data.</p><p id="status">Opening Nightfall…</p><p id="error" hidden></p>
 <noscript>Turn on JavaScript to play Nightfall.</noscript></section></div>
-<div id="menu" hidden><section><small>NIGHTFALL · WEB 13</small><h2>Paused</h2>
+<div id="menu" hidden><section><small>NIGHTFALL · WEB 14</small><h2>Paused</h2>
 <button id="resume" class="primary">Resume game</button>
 <div class="settings"><label>Camera<select id="camera"><option value="2">Upright 2.5D</option><option value="1">Extended 2D</option><option value="0">Classic</option></select></label>
 <label>Button opacity <span id="pct"></span><input type="range" id="ink" min="15" max="100"></label>
@@ -326,8 +326,8 @@ let connectionRenderer;
 
 // Read the finished UI tile grid. Unrecognised layouts stay on the native display.
 const modernHUD=(()=>{
- const layer=$('hud'),g=layer.getContext('2d'),mint='#83efdc',light='#f4f8ff',muted='#a6bdd6',ink='#08232c',base='#0c1528',panel='#172942';
- if(g.scale)g.scale(2,2);const symbol={127:' ',156:'.',157:',',158:'?',159:'!',188:'–',200:'é',208:'Poké',209:'',210:'Poké',211:'mon',214:'',215:'',219:'×',220:'/',221:'%',222:':',223:' ',240:'',241:'',242:'',243:'',244:'',245:''};
+ const front=$('hud'),layer=typeof Path2D==='undefined'?front:document.createElement('canvas');layer.width=768;layer.height=896;const g=layer.getContext('2d'),mint='#83efdc',light='#f4f8ff',muted='#a6bdd6',ink='#08232c',base='#0c1528',panel='#172942';
+ if(g.scale)g.scale(2,2);const symbol={154:'(',155:')',189:':',234:'₽',127:' ',156:'.',157:',',158:'?',159:'!',188:'–',200:'é',208:'Poké',209:'',210:'Poké',211:'mon',214:'',215:'',219:'×',220:'/',221:'%',222:':',223:' ',240:'',241:'',242:'',243:'',244:'',245:''};
  function glyph(n){return n>=128&&n<154?String.fromCharCode(n-63):n>=160&&n<186?String.fromCharCode(n-63):n>=224&&n<=233?String(n-224):symbol[n]??'�'}
  const rect=(x,y,w,h,c,r=0)=>{g.beginPath();g.fillStyle=c;if(r)g.roundRect(x,y,w,h,r);else g.rect(x,y,w,h);g.fill()};
  function txt(s,x,y,size=16,c=light,weight=600,align='left',max=360){
@@ -371,7 +371,7 @@ const modernHUD=(()=>{
    }
    g.restore()
  }
- let last='',prevEngine;
+ let last='',combat,prevEngine,selectedItem='',selectedPocket=-1;
  // Read both standing images directly so a move panel never covers the player's back.
  function portrait(player){
    const n=player?6:7,w=8*n,cv=document.createElement('canvas');cv.width=cv.height=w;
@@ -391,45 +391,171 @@ const modernHUD=(()=>{
    const top=Math.min(Math.floor((H-144)*.45),Math.max(0,Math.floor(H*.68)-144));
    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
      let a=((j+top+y)*160+i+x)*4;
-     if(remove&&p[a]>247&&p[a+1]>247&&p[a+2]>247)continue;
-     d.data.set(p.subarray(a,a+4),4*(j*w+i))
+     if(remove===true&&p[a]>247&&p[a+1]>247&&p[a+2]>247)continue;
+     const q=4*(j*w+i);
+     if(remove==='theme'&&Math.min(p[a],p[a+1],p[a+2])>185&&Math.max(p[a],p[a+1],p[a+2])-Math.min(p[a],p[a+1],p[a+2])>=10){
+       for(let k=0;k<3;k++)d.data[q+k]=p[a+k]*.32;d.data[q+3]=255
+     }else if(remove==='theme'&&Math.max(p[a],p[a+1],p[a+2])-Math.min(p[a],p[a+1],p[a+2])<10){
+       let k=p[a]/255;
+       d.data[q]=242-219*k;d.data[q+1]=248-207*k;d.data[q+2]=255-189*k;d.data[q+3]=255
+     }else {d.data[q]=p[a];d.data[q+1]=p[a+1];d.data[q+2]=p[a+2];d.data[q+3]=p[a+3]}
    }
    c.putImageData(d,0,0);return cv
  }
  function show(m){
    if(!$('modern').checked||!g.roundRect||H<245)return false;
-   if(E!==prevEngine){last='';prevEngine=E}
+   if(E!==prevEngine){combat=null;last='';prevEngine=E}
    const ptr=new DataView(E.memory.buffer).getUint32(E.ramLocation(),true),r=read(ptr,0x1240),t=r.subarray(0x440,0x440+360);
-   const get=(x,y)=>t[20*y+x],str=(x,y,n)=>Array.from(t.subarray(20*y+x,20*y+x+n),glyph).join('').trim();
+   let grid=t;const get=(x,y)=>grid[20*y+x],str=(x,y,n)=>Array.from(grid.subarray(20*y+x,20*y+x+n),glyph).join('').trim();
    let battle=r[0x1233]===1||r[0x1233]===2;
 
    const bag=get(0,1)===24&&get(4,1)===26&&get(0,2)===40&&get(4,6)===64&&get(19,12)===250&&r[0xe14]<6;
    const start=!battle&&get(10,0)===248&&get(19,0)===250&&get(10,1)===251;
+   opening=start;
    const root=battle&&!m&&str(10,14,5)==='Fight'&&str(10,16,3)==='Bag'&&str(16,16,3)==='Run';
    const moves=battle&&!m&&get(0,8)===248&&get(10,8)===250&&get(4,17)===253&&get(4,13)===251;
-   if(!(bag||start||root||moves))return false;
+      const dialog=get(0,12)===248&&get(19,12)===250;
+   const confirm=dialog&&get(14,7)===248&&['Yes','No'].includes(str(16,8,3))&&['Yes','No'].includes(str(16,10,3));
+   const savingPage=!battle&&dialog&&str(1,2,6)==='Player'&&str(1,4,6)==='Badges'&&get(14,7)!==248&&!t.slice(240).includes(240);
+   const gear=get(0,0)===86&&get(1,0)===87&&get(0,1)===102;
+   const card=get(0,0)===248&&str(2,2,5)==='Name/';
+   const options=get(0,0)===1&&get(19,0)===2&&dialog;
+   const party=get(0,14)===248&&(get(11,2)===99||get(7,2)===214);
+   const dex=get(0,0)===10&&get(1,0)===6&&get(0,1)===59;
+   if(!battle)combat=null;
+   const speech=battle&&!m&&dialog&&(get(11,9)===99||get(1,2)===99)&&!t.slice(241,340).includes(240)&&!t.slice(0,240).includes(248)&&get(8,12)!==248&&(str(1,14,18)||str(1,16,18));
+   const summary=!m&&get(7,1)===49&&get(8,1)===52&&get(7,2)===50&&get(7,8)===50;
+   if(!(bag||start||root||moves||gear||card||options||party||dex||summary||savingPage||speech||confirm&&(battle||session)))return false;
+   if(m&&!start)return false;
+   function copyLine(x,y,n,left,cy,width,size=17){
+     const s=str(x,y,n);
+     if(s.includes('�'))g.drawImage(crop(x*8,y*8,n*8,8,'theme'),left,cy-8,Math.min(width,n*16),16);
+     else txt(s,left,cy,size,light,550,'left',width)
+   }
+   function message(y=333){
+     rect(14,y,356,76,panel,14);
+     copyLine(1,14,18,29,y+25,326);copyLine(1,16,18,29,y+51,326)
+   }
+   function art(x,y,w,h,dx,dy,dw,dh){
+     rect(dx-5,dy-5,dw+10,dh+10,panel,9);
+     g.drawImage(crop(x,y,w,h,'theme'),dx,dy,dw,dh)
+   }
+
    let hash=17;for(let i=0;i<360;i++)hash=Math.imul(hash^t[i],16777619);
    // Include the live icon, type, and sprite pixels, which change without tile IDs changing.
    if(!m){const px=new Uint32Array(frame.data.buffer,frame.data.byteOffset,160*H);for(let i=0;i<px.length;i+=3)hash=Math.imul(hash^px[i],16777619)}
    const sig=hash+':'+r[0xe14]+':'+m;
-   if(!layer.hidden&&last===sig)return true;
+   if(!front.hidden&&last===sig)return true;
    last='';g.imageSmoothingEnabled=false;rect(0,0,384,448,base);
-   if(start){
+   if(confirm){
+     let saving=str(1,2,6)==='Player',selected=[8,10].findIndex(y=>get(15,y)===240);
+     if(selected<0)return false;
+     title(battle?'BATTLE':'GAME MENU',saving?'Save game':'Confirm');
+     if(saving)row(83,51,str(8,2,7),false,str(12,4,3)+' badges',true);
+     message(157);
+     [8,10].forEach((y,i)=>row(265+i*62,55,str(16,y,3),selected===i));hint('Confirm','Back')
+   }else if(savingPage){
+     title('GAME MENU','Save game');row(83,51,str(8,2,7),false,str(12,4,3)+' badges',true);message(157)
+   }else if(gear){
+     const clock=get(12,0)===64,phone=get(0,3)===22&&dialog,radio=get(0,2)===88,map=get(8,0)===68;
+     if(!clock&&!phone&&!radio&&!map)return false;
+     section='Pokégear';
+     let tabs=['Clock',get(2,0)===80&&'Map',get(4,0)===84&&'Phone',get(6,0)===82&&'Radio'].filter(Boolean);
+     let active=clock?'Clock':map?'Map':phone?'Phone':'Radio';
+     title('POKÉGEAR',active);icon('Pokégear',342,41,mint);
+     tabs.forEach((s,i)=>{let w=354/tabs.length,x=15+w*i;txt(s,x+w/2,87,14,s===active?mint:muted,650,'center');rect(x,103,w-3,s===active?3:1,s===active?mint:'#304762')});
+     if(clock){
+       if(!str(3,9,14).includes(':'))return false;
+       rect(14,135,356,176,panel,18);txt(str(3,5,14),192,172,19,muted,550,'center');
+       txt(str(3,9,14),192,221,41,light,750,'center');txt(str(3,7,14),192,274,17,mint,600,'center');message()
+     }else if(map){
+       copyLine(9,0,11,26,133,330,19);art(8,24,144,112,30,158,324,252)
+     }else if(radio){
+       art(72,0,88,48,60,125,264,144);copyLine(1,9,18,30,303,324);message()
+     }else if(get(9,6)===248){
+       if(![8,10].some(y=>get(10,y)===240))return false;
+       [8,10].forEach((y,i)=>row(164+i*62,54,str(11,y,7),get(10,y)===240));message()
+     }else{
+       if(![4,6,8,10].some(y=>get(1,y)===240)||t.slice(60,240).includes(248))return false;
+       for(let y=4;y<=10;y+=2){
+         const name=str(2,y,17).replace(/:$/,'');
+         if(name.includes('�'))return false;
+         row(121+(y-4)*26,47,/^–+$/.test(name)?'Empty':name,get(1,y)===240,str(5,y+1,14))
+       }
+       message()
+     }
+     txt('←   →     Switch tabs',192,432,14,muted,600,'center')
+   }else if(options){
+     section='Options';title('GAME MENU',section);
+     if(![1,3,5,7,9].some(y=>get(1,y)===240))return false;
+     for(let y=1;y<=9;y+=2){
+       let label=str(2,y,17),v=str(11,y+1,8);
+       if((label+v).includes('�'))return false;
+       row(73+(y-1)*26,47,label,get(1,y)===240,v)
+     }
+     message();txt('←   →     Change setting',192,432,14,muted,600,'center')
+   }else if(card){
+     section='Trainer card';title('TRAINER CARD',str(7,2,7));
+     rect(14,77,356,142,panel,16);
+     txt('Trainer ID',32,112,14,muted);txt(str(5,3,5),32,141,22);
+     txt(str(8,6,6),32,187,19,mint);g.drawImage(crop(112,8,40,56,true),252,89,80,112);
+     if(get(2,10)===47){txt('Badges',20,249,18);art(16,80,128,48,32,278,320,120)}
+     else if(str(2,12,9)==='Play Time'){row(244,58,'Play time',false,str(12,12,6).replace(/\s+/,':'));row(318,58,'Badges',true)}
+     else if(t.slice(201,217).some(v=>v!==127))return false;
+     hint('View','Back')
+   }else if(dex){
+     section='Pokédex';let index=str(9,6,5)==='Seen/';
+     let name=str(9,index?2:1,10).replace(/�/g,'');if(!name)return false;title('POKÉDEX',name);
+     art(0,0,160,144,12,85,360,324);hint('Select','Back')
+   }else if(party){
+     section='Pokémon';
+     const pop=t.findIndex((v,i)=>v===248&&i%20>=5&&get(19,i/20|0)===250);
+     if(pop>=0){
+       const x=pop%20+1,top=pop/20|0,sel=[...Array(18).keys()].find(y=>y>top&&get(x,y)===240);
+       if(!sel)return false;
+       let items=[];
+       for(let y=top+1;y<18&&get(19,y)===252;y++)if((sel-y)%2===0)items.push([str(x+1,y,18-x),y===sel]);
+       if(!items.length||items.some(([v])=>!v||v.includes('�')))return false;
+       const pick=[1,3,5,7,9,11].find(y=>get(0,y)===241);
+       title('POKÉMON',pick&&pick<top?str(3,pick,10):'Party');
+       let gap=Math.min(56,334/items.length);items.forEach(([v,on],i)=>row(76+i*gap,gap-5,v,on))
+     }else{
+       title(battle?'BATTLE':'GAME MENU','Pokémon');
+       let selected=false;
+       for(let y=1;y<=13;y+=2){
+         let on=get(0,y)===240,cy=71+22*(y-1);
+         selected||=on;
+         if(str(1,y,6)==='Cancel'){row(cy,39,'Cancel',on);break}
+         let name=str(3,y,10),hp=str(13,y,7).replace(/\s/g,'');
+         if(!name||name.includes('�')||!/^\d+\/\d+$/.test(hp))return false;
+         row(cy,39,'',on,hp);g.drawImage(crop(8,y*8-6,16,22,true),25,cy+1,26,36);
+         txt(name,65,cy+19,16,on?ink:light,700,'left',123);
+         txt('Lv. '+str(8,y+1,2),193,cy+19,13,on?ink:muted);
+       }
+       if(!selected)return false;
+       copyLine(1,16,18,22,397,337)
+     }
+     hint('Select','Back')
+   }else if(summary){
+     section='Pokémon';title('POKÉMON','Summary');
+     art(0,0,160,144,12,85,360,324);txt('←   →     Switch pages',192,432,14,muted,600,'center')
+   }else if(start){
+
      let list=[],sel=-1;
      for(let y=2;y<=16;y+=2){
        if(get(10,y)!==251||get(19,y)!==252)break;
-       if(get(11,y)===240)sel=list.length;
+       if([240,241].includes(get(11,y)))sel=list.length;
        let name=str(12,y,7);if(!name||name.includes('�'))return false;
        list.push(name);if(name==='Exit')break
      }
-     if(sel<0||!list.includes('Bag')||!list.includes('Exit'))return false;
-     title('NIGHTFALL','Game menu');
+     if(sel<0||!list.includes('Exit'))return false;
+     section=list[sel];title('NIGHTFALL','Game menu');
      let step=Math.min(52,338/list.length);
      list.forEach((name,i)=>row(73+i*step,step-5,name,i===sel,'',true));
      hint('Open','Close')
    }else if(bag){
      if(m||get(0,12)!==248)return false;
-     const pocket=r[0xe14],names=['Items','Medicine','Balls','TM/HM','Berries','Key items'];
+     section="Bag";const pocket=r[0xe14],names=['Items','Medicine','Balls','TM/HM','Berries','Key items'];
      const pop=t.findIndex((v,i)=>v===248&&i%20>=9&&i<240&&get(19,i/20|0)===250);
      if(pop>=0){
        let actions=[],cursor=-1,chosen=-1;
@@ -440,14 +566,14 @@ const modernHUD=(()=>{
          actions.push(str(col+1,y,18-col))
        }
        if(cursor<0||chosen<0||!actions.includes('Quit')||actions.some(v=>!v||v.includes('�')))return false;
-       const item=str(8,chosen,chosen<(pop/20|0)?12:pop%20-8);
+       const item=selectedPocket===pocket&&selectedItem?selectedItem:str(8,chosen,chosen<(pop/20|0)?12:pop%20-8);
        if(item.includes('�')||!item)return false;
        title('BAG   /   '+names[pocket].toUpperCase(),item);
        rect(14,79,356,88,panel,14);
        g.drawImage(crop(8,64,24,24,true),27,97,52,52);
        const d=[str(1,14,18),str(1,16,18)];
-       if(d.join('').includes('�'))return false;
-       d.forEach((v,i)=>txt(v,94,113+23*i,16,light,550,'left',256));
+       
+       d.forEach((v,i)=>copyLine(1,14+i*2,18,94,113+23*i,256,16));
        const step=Math.min(53,227/actions.length);
        actions.forEach((v,i)=>row(180+step*i,step-5,v,i===cursor));
        hint('Confirm','Back');last=sig;return true
@@ -462,8 +588,8 @@ const modernHUD=(()=>{
      }
      if(sel<0||!list[sel]||list.some(a=>a[1].includes('�')))return false;
      const desc=[str(1,14,18),str(1,16,18)];
-     if(desc.join('').includes('�')||get(0,17)!==253||get(19,17)!==255)return false;
-     title('BAG   /   '+(pocket+1)+' OF 6',names[pocket]);icon('Bag',345,42,mint);
+     if(get(0,17)!==253||get(19,17)!==255)return false;
+     selectedItem=list[sel][0];selectedPocket=pocket;title('BAG   /   '+(pocket+1)+' OF 6',names[pocket]);icon('Bag',345,42,mint);
      const labels=['Items','Meds','Balls','TM/HM','Berries','Key'];
      labels.forEach((s,i)=>{let x=41+60*i;txt(s,x,88,13,i===pocket?mint:muted,700,'center');rect(x-28,104,56,i===pocket?3:1,i===pocket?mint:'#324862',1)});
      list.forEach(([s,q],i)=>row(120+i*41,37,s,i===sel,q));
@@ -471,17 +597,33 @@ const modernHUD=(()=>{
      rect(14,333,356,75,panel,14);
      if(desc.join('')){
        g.drawImage(crop(8,64,24,24,true),28,346,48,48);
-       desc.forEach((s,i)=>txt(s,92,360+i*23,16,light,550,'left',264))
+       desc.forEach((s,i)=>copyLine(1,14+2*i,18,92,360+i*23,264,16))
      }else txt('←  →    Switch pockets',192,371,16,muted,600,'center');
      hint(list[sel][0]==='Cancel'?'Close':'Select','Back')
    }else{
+     section="Battle";
+     // Attack animations temporarily erase a stat panel. Keep its last complete values.
+     if(speech&&combat){
+       grid=t.slice();
+       for(let [x,y,w,h] of [[0,0,10,3],[10,7,10,5]]){
+         if(get(x+1,y+2)===99)continue;
+         for(let i=y;i<y+h;i++)grid.set(combat.subarray(i*20+x,i*20+x+w),i*20+x)
+       }
+     }
      const names=[str(1,0,10),str(10,7,10)],hp=str(12,10,7).replace(/\s/g,''),levels=[str(4,1,4),str(14,8,4)];
      if(!names.every(s=>s&&!s.includes('�'))||!/^\d+\/\d+$/.test(hp)||!levels.every(s=>/^\d+$/.test(s)))return false;
-     scene();g.drawImage(portrait(false),251,1,104,104);g.drawImage(portrait(true),29,95,101,101);
+     if(get(1,2)===99&&get(11,9)===99)combat=grid.slice();
+     scene();
+     if(speech&&!moves&&!root){
+       g.drawImage(crop(80,0,80,56,true),221,1,149,104);
+       g.drawImage(crop(8,40,72,56,true),12,78,151,118)
+     }else{
+       g.drawImage(portrait(false),251,1,104,104);g.drawImage(portrait(true),29,95,101,101)
+     }
      function stats(i,x,y){
        const gender=get(i?18:8,i?8:1),sex=gender===95?'♂':gender===96?'♀':'';
        const status=str(i?11:0,i?8:1,i?3:4).replace(/�/g,'');
-       const bars=t.subarray(i?193:43,i?199:49);
+       const bars=grid.subarray(i?193:43,i?199:49);
        let amount=Array.from(bars).reduce((n,v)=>n+Math.max(0,Math.min(8,v-101)),0)/48;
        if(i){let [a,b]=hp.split('/').map(Number);amount=b?a/b:0}
        rect(x,y,210,78,'#0a172cf5',14);
@@ -502,7 +644,11 @@ const modernHUD=(()=>{
      }
      rect(176,196,186,3,'#304460',1);
      if(xp)rect(176,196,186*xp/56,3,'#7fbeff',1);
-     if(root){
+     if(speech&&!root&&!moves){
+       txt('Battle',16,253,20,light,700);
+       message(281);
+       if(get(18,16)===242||get(18,17)===242)txt('A    Continue',192,409,14,muted,600,'center')
+     }else if(root){
        let commands=['Fight','Pokémon','Bag','Run'],selected=[get(9,14),get(15,14),get(9,16),get(15,16)].indexOf(240);
        if(selected<0)return false;
        txt('Choose an action',16,246,20,light,700);
@@ -524,7 +670,38 @@ const modernHUD=(()=>{
    }
    last=sig;return true
  }
- return m=>{let visible=false;try{visible=show(m)}catch{last=''}if(layer.hidden===visible){layer.hidden=!visible;screenEl.style.visibility=visible?'hidden':''}}
+ let opening=false,session=false,section='Game menu',gap=0,previous='';
+ const output=front.getContext('2d');
+ function display(on){
+   if(front.hidden===on){front.hidden=!on;screenEl.style.visibility=on?'hidden':''}
+ }
+ return m=>{
+   if(E!==prevEngine||!$('modern').checked||!g.roundRect||H<245){
+     session=false;section='Game menu';gap=0;previous=last='';display(false);
+     if(!$('modern').checked||!g.roundRect||H<245)return
+   }
+   try{
+     if(show(m)){
+       if(last!==previous||front.hidden)output.drawImage(layer,0,0);
+       previous=last;session=true;gap=0;display(true);return
+     }
+     if(!session){
+       if(!opening)return;
+       rect(0,0,384,448,base);title('NIGHTFALL','Game menu');
+       output.drawImage(layer,0,0);display(true);session=true;previous=last='';return
+     }
+     // Keep a complete front buffer during tile-map rebuilds. Release immediately on returning to the world.
+     if(++gap<=(opening?45:m&&!E.contrast()?5:36))return;
+     if(!m){
+       // Preserve every prompt, cursor and live animation on less common pages.
+       const live=crop(0,0,160,144,'theme');
+       rect(0,0,384,448,base);title('NIGHTFALL',section);
+       rect(7,78,370,334,panel,12);g.drawImage(live,12,83,360,324);
+       output.drawImage(layer,0,0);previous=last='';display(true);return
+     }
+   }catch{last=''}
+   session=false;gap=0;display(false)
+ }
 })();
 
 function render(){
@@ -675,7 +852,7 @@ async function install(){
   try{
     await navigator.serviceWorker.register('./worker.js', {scope:'./'});
     await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(reject,12000))]);
-    const cache=await caches.open('nightfall-web-v13');
+    const cache=await caches.open('nightfall-web-v14');
     for(const file of ['index.html','manifest.json','icon.png']){
       if(!(await cache.match(new URL(file,location.href).href)))throw Error();
     }
