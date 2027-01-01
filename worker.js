@@ -1,4 +1,4 @@
-const version='nightfall-web-v2';
+const version='nightfall-web-v3';
 const path=s=>new URL(s,self.registration.scope).href;
 const assets=['index.html','icon.png','manifest.json'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
