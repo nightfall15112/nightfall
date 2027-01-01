@@ -1,17 +1,22 @@
-const version='nightfall-web-v1';
+const version='nightfall-web-v2';
 const path=s=>new URL(s,self.registration.scope).href;
-self.addEventListener('install',e=>e.waitUntil((async()=>{
-  const c=await caches.open(version);
-  await c.addAll(['index.html','icon.png','manifest.json'].map(path));
+const assets=['index.html','icon.png','manifest.json'];
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+  const cache=await caches.open(version);
+  await Promise.all(assets.map(async file=>{
+    const response=await fetch(path(file)+'?build='+version,{cache:'reload'});
+    if(!response.ok)throw Error('Asset unavailable');
+    if(file==='index.html'&&!(await response.clone().text()).includes(version))throw Error('Deployment still updating');
+    await cache.put(path(file),response)
+  }));
   await self.skipWaiting()
 })()));
-self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
-self.addEventListener('fetch',e=>{
-  if(e.request.method!=='GET'||!e.request.url.startsWith(self.registration.scope))return;
-  const list=[path(''),path('index.html'),path('icon.png'),path('manifest.json')];
-  if(!list.includes(e.request.url))return;
-  e.respondWith((async()=>{
-    const c=await caches.open(version);
-    return await c.match(e.request.mode==='navigate'?path('index.html'):e.request)||fetch(e.request)
+self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
+self.addEventListener('fetch',event=>{
+  const req=event.request;
+  if(req.method!=='GET'||![path(''),...assets.map(path)].includes(req.url))return;
+  event.respondWith((async()=>{
+    const cache=await caches.open(version);
+    return await cache.match(req.mode==='navigate'?path('index.html'):req)||fetch(req)
   })())
 });
