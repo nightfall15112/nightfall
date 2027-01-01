@@ -1,0 +1,1 @@
+{"name": "Nightfall", "short_name": "Nightfall", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "portrait", "background_color": "#0a1225", "theme_color": "#0a1225", "icons": [{"src": "icon.png", "sizes": "180x180", "type": "image/png"}]}
