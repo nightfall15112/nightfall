@@ -88,7 +88,7 @@ details{font-size:14px;color:var(--muted);margin-bottom:10px}summary{cursor:poin
 <section><small>✦ &nbsp; JOHTO &nbsp; ✦</small><h1>Nightfall</h1><p id="subtitle">Polished Crystal 3.3.0</p>
 <button id="play" class="primary" hidden>Play</button><p id="privacy" hidden>Your game and saves stay on this device. Export a backup before clearing site data.</p><p id="status">Opening Nightfall…</p><p id="error" hidden></p>
 <noscript>Turn on JavaScript to play Nightfall.</noscript></section></div>
-<div id="menu" hidden><section><small>NIGHTFALL · WEB 16</small><h2>Paused</h2>
+<div id="menu" hidden><section><small>NIGHTFALL · WEB 17</small><h2>Paused</h2>
 <button id="resume" class="primary">Resume game</button>
 <div class="settings"><label>Camera<select id="camera"><option value="2">Upright 2.5D</option><option value="1">Extended 2D</option><option value="0">Classic</option></select></label>
 <label>Button opacity <span id="pct"></span><input type="range" id="ink" min="15" max="100"></label>
@@ -460,8 +460,13 @@ const modernHUD=(()=>{
    let battle=r[0x1233]===1||r[0x1233]===2;
 
    const bag=get(0,1)===24&&get(4,1)===26&&get(0,2)===40&&get(4,6)===64&&get(19,12)===250&&r[0xe14]<6;
-   const start=!battle&&get(10,0)===248&&get(19,0)===250&&get(10,1)===251;
-   opening=start||(!m&&battle);if(battle&&!session)section='Battle';
+   // The Mart money box ends on row 2. The pause menu continues down both sides.
+   const start=!battle&&get(10,0)===248&&get(19,0)===250&&get(10,1)===251&&get(10,2)===251&&get(19,2)===252;
+   opening=start||(!m&&battle);
+   if(!session)section=battle?'Battle':'Game menu';
+   if(!battle&&section==='Battle'&&m){session=false;display(false);section='Game menu'}
+   const shop=!m&&!battle&&get(10,0)===248&&get(19,0)===250&&
+     get(10,2)===253&&get(19,2)===255&&get(0,0)===248&&get(9,2)===255;
    const root=battle&&!m&&str(10,14,5)==='Fight'&&str(10,16,3)==='Bag'&&str(16,16,3)==='Run';
    const moves=battle&&!m&&get(0,8)===248&&get(10,8)===250&&get(4,17)===253&&get(4,13)===251;
       const dialog=get(0,12)===248&&get(19,12)===250;
@@ -474,11 +479,17 @@ const modernHUD=(()=>{
    const dex=get(0,0)===10&&get(1,0)===6&&get(0,1)===59;
    if(!battle)combat=null;
    // The first trainer and send-out messages precede one or both health panels.
-   const intro=battle&&!m&&!combat&&dialog&&!root&&!moves&&!bag&&!confirm&&
+   const panels=get(11,9)===99||get(1,2)===99;
+   const intro=battle&&!m&&(!combat||!panels)&&dialog&&!root&&!moves&&!bag&&!confirm&&
      !t.subarray(0,240).includes(248)&&!t.subarray(241,340).includes(240)&&get(8,12)!==248;
-   const speech=battle&&!m&&dialog&&(get(11,9)===99||get(1,2)===99)&&!t.slice(241,340).includes(240)&&!t.slice(0,240).includes(248)&&get(8,12)!==248&&(str(1,14,18)||str(1,16,18));
+   // Empty message boxes are live battle frames too (healing, fainting and rewards).
+   const speech=battle&&!m&&dialog&&panels&&!root&&!moves&&!confirm&&!bag&&
+     !t.subarray(241,340).includes(240)&&!t.subarray(0,240).includes(248)&&get(8,12)!==248;
+   // The game clears its battle flag before the LCD has finished fading.
+   leaving=!battle&&!m&&section==='Battle'&&session&&
+     (panels||dialog||t.every(v=>v===127))&&!t.includes(240);
    const summary=!m&&get(7,1)===49&&get(8,1)===52&&get(7,2)===50&&get(7,8)===50;
-   if(!(bag||start||root||moves||gear||card||options||party||dex||summary||savingPage||intro||speech||confirm&&(battle||session)))return false;
+   if(!(shop||bag||start||root||moves||gear||card||options||party||dex||summary||savingPage||intro||speech||confirm&&(battle||session)))return false;
    if(m&&!start)return false;
    function copyLine(x,y,n,left,cy,width,size=17){
      const s=str(x,y,n);
@@ -500,7 +511,11 @@ const modernHUD=(()=>{
    const sig=battleSpace+':'+hash+':'+r[0xe14]+':'+m;
    if(!front.hidden&&last===sig)return true;
    last='';g.imageSmoothingEnabled=false;startPanel(false);
-   if(confirm){
+   if(shop){
+     section='Poké Mart';
+     title('NIGHTFALL',section);
+     art(0,0,160,144,12,83,360,324);
+   }else if(confirm){
      let saving=str(1,2,6)==='Player',selected=[8,10].findIndex(y=>get(15,y)===240);
      if(selected<0)return false;
      title(battle?'BATTLE':'GAME MENU',saving?'Save game':'Confirm');
@@ -737,7 +752,7 @@ const modernHUD=(()=>{
    }
    last=sig;return true
  }
- let opening=false,session=false,section='Game menu',gap=0,previous='';
+ let leaving=false,opening=false,session=false,section='Game menu',gap=0,previous='';
  const output=front.getContext('2d');
  function display(on){
    if(front.hidden===on){front.hidden=!on;screenEl.style.visibility=on?'hidden':''}
@@ -754,11 +769,11 @@ const modernHUD=(()=>{
      }
      if(!session){
        if(!opening)return;
-       startPanel(section==='Battle');if(section==='Battle'){scene()}else title('NIGHTFALL','Game menu');
+       startPanel(!m&&section==='Battle');if(!m&&section==='Battle'){scene()}else title('NIGHTFALL','Game menu');
        present();display(true);session=true;previous=last='';return
      }
      // Keep a complete front buffer during tile-map rebuilds. Release immediately on returning to the world.
-     if(++gap<=(opening?45:m&&!E.contrast()?5:36))return;
+     if(++gap<=(leaving?150:opening?45:m&&!E.contrast()?5:36))return;
      if(!m){
        // Preserve every prompt, cursor and live animation on less common pages.
        const live=crop(0,0,160,144,'theme');
@@ -919,7 +934,7 @@ async function install(){
   try{
     await navigator.serviceWorker.register('./worker.js', {scope:'./'});
     await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(reject,12000))]);
-    const cache=await caches.open('nightfall-web-v16');
+    const cache=await caches.open('nightfall-web-v17');
     for(const file of ['index.html','manifest.json','icon.png']){
       if(!(await cache.match(new URL(file,location.href).href)))throw Error();
     }
