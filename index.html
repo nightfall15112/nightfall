@@ -88,7 +88,7 @@ details{font-size:14px;color:var(--muted);margin-bottom:10px}summary{cursor:poin
 <section><small>✦ &nbsp; JOHTO &nbsp; ✦</small><h1>Nightfall</h1><p id="subtitle">Polished Crystal 3.3.0</p>
 <button id="play" class="primary" hidden>Play</button><p id="privacy" hidden>Your game and saves stay on this device. Export a backup before clearing site data.</p><p id="status">Opening Nightfall…</p><p id="error" hidden></p>
 <noscript>Turn on JavaScript to play Nightfall.</noscript></section></div>
-<div id="menu" hidden><section><small>NIGHTFALL · WEB 14</small><h2>Paused</h2>
+<div id="menu" hidden><section><small>NIGHTFALL · WEB 15</small><h2>Paused</h2>
 <button id="resume" class="primary">Resume game</button>
 <div class="settings"><label>Camera<select id="camera"><option value="2">Upright 2.5D</option><option value="1">Extended 2D</option><option value="0">Classic</option></select></label>
 <label>Button opacity <span id="pct"></span><input type="range" id="ink" min="15" max="100"></label>
@@ -327,7 +327,7 @@ let connectionRenderer;
 // Read the finished UI tile grid. Unrecognised layouts stay on the native display.
 const modernHUD=(()=>{
  const front=$('hud'),layer=typeof Path2D==='undefined'?front:document.createElement('canvas');layer.width=768;layer.height=896;const g=layer.getContext('2d'),mint='#83efdc',light='#f4f8ff',muted='#a6bdd6',ink='#08232c',base='#0c1528',panel='#172942';
- if(g.scale)g.scale(2,2);const symbol={154:'(',155:')',189:':',234:'₽',127:' ',156:'.',157:',',158:'?',159:'!',188:'–',200:'é',208:'Poké',209:'',210:'Poké',211:'mon',214:'',215:'',219:'×',220:'/',221:'%',222:':',223:' ',240:'',241:'',242:'',243:'',244:'',245:''};
+ if(g.scale)g.scale(2,2);const symbol={199:'’v',154:'(',155:')',189:':',234:'₽',127:' ',156:'.',157:',',158:'?',159:'!',188:'–',200:'é',208:'Poké',209:'',210:'Poké',211:'mon',214:'',215:'',219:'×',220:'/',221:'%',222:':',223:' ',240:'',241:'',242:'',243:'',244:'',245:''};
  function glyph(n){return n>=128&&n<154?String.fromCharCode(n-63):n>=160&&n<186?String.fromCharCode(n-63):n>=224&&n<=233?String(n-224):symbol[n]??'�'}
  const rect=(x,y,w,h,c,r=0)=>{g.beginPath();g.fillStyle=c;if(r)g.roundRect(x,y,w,h,r);else g.rect(x,y,w,h);g.fill()};
  function txt(s,x,y,size=16,c=light,weight=600,align='left',max=360){
@@ -357,19 +357,39 @@ const modernHUD=(()=>{
    if(selected)line([[349,y+h/2-4],[353,y+h/2],[349,y+h/2+4]],ink,2.4)
  }
  function scene(){
-   let grd=g.createLinearGradient(0,0,0,216);grd.addColorStop(0,'#172950');grd.addColorStop(.68,'#578da1');grd.addColorStop(1,'#152f48');rect(0,0,384,216,grd,18);
-   g.save();g.clip();
-   for(let i=1;i<49;i++)rect(i*53%384,i*i*11%110,i%3?1:2,2,'#cff5ff99');
-   oval(242,38,19,19,'#fff4c6');
-   for(let k=0;k<3;k++)for(let x=0;x<384;x+=3){
-    let y=101+k*21+Math.sin(x*.027+k*6)*15+Math.cos(x*.054+k*4)*6;
-    rect(x,y,3,216-y,['#34597b','#22435f','#143244'][k]);
-    if(k&&x%12===0){let h=9+x*7%29;for(let j=0;j<6;j++)rect(x-j*1.6,y-h+j*h/6,3+3*j,h/6+2,k===1?'#22435f':'#143244')}
+   const sky=g.createLinearGradient(0,0,0,216);
+   sky.addColorStop(0,'#c8edf7');sky.addColorStop(.42,'#fcfded');sky.addColorStop(1,'#daf3dc');
+   rect(0,0,384,216,sky,18);g.save();g.clip();
+   oval(242,36,23,23,'#fffdf0');
+   for(const [x,y] of [[354,33],[224,63],[120,91]]){
+     oval(x,y,38,5,'#ffffffbb');oval(x-9,y-4,15,8,'#ffffffbb')
    }
-   for(let [x,y,w] of [[304,108,83],[80,199,104]]){
-    oval(x,y,w,17,'#0b2936');oval(x,y-5,w,15,'#417c75');oval(x,y-8,w,13,'#66a992');oval(x,y-9,w*.57,8,'#39706b')
+   for(let k=0;k<2;k++)for(let x=0;x<384;x+=3){
+     const y=110+k*28+Math.sin(.026*x+k*4)*11+Math.cos(.061*x)*5;
+     rect(x,y,3,216-y,k?'#c4e8d5':'#dceee4');
+     if(x%15===0)for(let j=0;j<6;j++)rect(x-j*1.5,y-17+3*j,3+3*j,4,k?'#c4e8d5':'#dceee4')
+   }
+   for(const [x,y,w] of [[304,108,83],[80,199,104]]){
+     oval(x,y,w,15,'#88c5b3');oval(x,y-5,w,16,'#f9fff6');
+     oval(x,y-6,w*.89,12,'#daf5df');oval(x,y-7,w*.54,7,'#a6d7bf')
    }
    g.restore()
+ }
+ // Palette zero is both paper and ink. Erase only the paper reachable from the edges.
+ function cutout(d,w,h){
+   const a=d.data,n=w*h,q=new Uint16Array(n);let start=0,end=0;
+   function add(i){
+     const j=i*4;
+     if(a[j+3]&&a[j]>=248&&a[j+1]>=248&&a[j+2]>=248){
+       a[j+3]=0;q[end++]=i
+     }
+   }
+   for(let x=0;x<w;x++){add(x);add(n-w+x)}
+   for(let i=0;i<n;i+=w){add(i);add(i+w-1)}
+   while(start<end){
+     const i=q[start++];if(i%w)add(i-1);if((i+1)%w)add(i+1);
+     if(i>=w)add(i-w);if(i<n-w)add(i+w)
+   }
  }
  let last='',combat,prevEngine,selectedItem='',selectedPocket=-1;
  // Read both standing images directly so a move panel never covers the player's back.
@@ -381,9 +401,9 @@ const modernHUD=(()=>{
    for(let x=0;x<w;x++)for(let y=0;y<w;y++){
      const id=(player?49:0)+(x>>3)*n+(y>>3),addr=4096+16*id+2*(y&7),bit=7-(x&7);
      const col=((v[addr]>>bit)&1)|(((v[addr+1]>>bit)&1)<<1);
-     if(col)d.data.set(pal.subarray(4*col,4*col+4),4*(y*w+x))
+     if(!col)d.data.fill(255,4*(y*w+x),4*(y*w+x+1));else d.data.set(pal.subarray(4*col,4*col+4),4*(y*w+x))
    }
-   c.putImageData(d,0,0);return cv
+   cutout(d,w,w);c.putImageData(d,0,0);return cv
  }
  function crop(x,y,w,h,remove=false){
    let cv=document.createElement('canvas');cv.width=w;cv.height=h;
@@ -400,7 +420,7 @@ const modernHUD=(()=>{
        d.data[q]=242-219*k;d.data[q+1]=248-207*k;d.data[q+2]=255-189*k;d.data[q+3]=255
      }else {d.data[q]=p[a];d.data[q+1]=p[a+1];d.data[q+2]=p[a+2];d.data[q+3]=p[a+3]}
    }
-   c.putImageData(d,0,0);return cv
+   if(remove==='sprite')cutout(d,w,h);c.putImageData(d,0,0);return cv
  }
  function show(m){
    if(!$('modern').checked||!g.roundRect||H<245)return false;
@@ -411,7 +431,7 @@ const modernHUD=(()=>{
 
    const bag=get(0,1)===24&&get(4,1)===26&&get(0,2)===40&&get(4,6)===64&&get(19,12)===250&&r[0xe14]<6;
    const start=!battle&&get(10,0)===248&&get(19,0)===250&&get(10,1)===251;
-   opening=start;
+   opening=start||(!m&&battle);if(battle&&!session)section='Battle';
    const root=battle&&!m&&str(10,14,5)==='Fight'&&str(10,16,3)==='Bag'&&str(16,16,3)==='Run';
    const moves=battle&&!m&&get(0,8)===248&&get(10,8)===250&&get(4,17)===253&&get(4,13)===251;
       const dialog=get(0,12)===248&&get(19,12)===250;
@@ -423,9 +443,12 @@ const modernHUD=(()=>{
    const party=get(0,14)===248&&(get(11,2)===99||get(7,2)===214);
    const dex=get(0,0)===10&&get(1,0)===6&&get(0,1)===59;
    if(!battle)combat=null;
+   // The first trainer and send-out messages precede one or both health panels.
+   const intro=battle&&!m&&!combat&&dialog&&!root&&!moves&&!bag&&!confirm&&
+     !t.subarray(0,240).includes(248)&&!t.subarray(241,340).includes(240)&&get(8,12)!==248;
    const speech=battle&&!m&&dialog&&(get(11,9)===99||get(1,2)===99)&&!t.slice(241,340).includes(240)&&!t.slice(0,240).includes(248)&&get(8,12)!==248&&(str(1,14,18)||str(1,16,18));
    const summary=!m&&get(7,1)===49&&get(8,1)===52&&get(7,2)===50&&get(7,8)===50;
-   if(!(bag||start||root||moves||gear||card||options||party||dex||summary||savingPage||speech||confirm&&(battle||session)))return false;
+   if(!(bag||start||root||moves||gear||card||options||party||dex||summary||savingPage||intro||speech||confirm&&(battle||session)))return false;
    if(m&&!start)return false;
    function copyLine(x,y,n,left,cy,width,size=17){
      const s=str(x,y,n);
@@ -611,12 +634,24 @@ const modernHUD=(()=>{
        }
      }
      const names=[str(1,0,10),str(10,7,10)],hp=str(12,10,7).replace(/\s/g,''),levels=[str(4,1,4),str(14,8,4)];
-     if(!names.every(s=>s&&!s.includes('�'))||!/^\d+\/\d+$/.test(hp)||!levels.every(s=>/^\d+$/.test(s)))return false;
-     if(get(1,2)===99&&get(11,9)===99)combat=grid.slice();
+     const ready=names.map((name,i)=>name&&!name.includes('�')&&/^\d+$/.test(levels[i])&&get(i?11:1,i?9:2)===99&&(!i||/^\d+\/\d+$/.test(hp)));
+     if(!intro&&!ready.every(Boolean))return false;
+     if(ready.every(Boolean))combat=grid.slice();
      scene();
-     if(speech&&!moves&&!root){
-       g.drawImage(crop(80,0,80,56,true),221,1,149,104);
-       g.drawImage(crop(8,40,72,56,true),12,78,151,118)
+     if((intro||speech)&&!moves&&!root){
+       // During the entrance they slide across the entire LCD in opposite directions.
+       const sliding=intro&&!ready[0]&&get(2,6)===127&&!str(1,14,18)&&!str(1,16,18);
+       const top=4*160*Math.min(Math.floor((H-144)*.45),Math.max(0,Math.floor(H*.68)-144));
+       if(!intro||frame.data[top]>247&&frame.data[top+1]>247&&frame.data[top+2]>247){
+         g.save();g.beginPath();g.roundRect(0,0,384,216,18);g.clip();
+         if(sliding){
+           g.drawImage(crop(0,0,160,96,'sprite'),32,2,320,192)
+         }else{
+           if(intro)g.drawImage(crop(88,0,72,56,'sprite'),236,1,134,104);else g.drawImage(crop(80,0,80,56,'sprite'),221,1,149,104);
+           if(intro)g.drawImage(crop(0,40,72,56,'sprite'),-5,78,151,118);else g.drawImage(crop(0,40,80,56,'sprite'),-5,78,168,118)
+         }
+         g.restore()
+       }
      }else{
        g.drawImage(portrait(false),251,1,104,104);g.drawImage(portrait(true),29,95,101,101)
      }
@@ -635,19 +670,19 @@ const modernHUD=(()=>{
        txt(i?hp.replace('/',' / '):Math.round(amount*100)+'%',x+198,y+42,14,light,700,'right');
        rect(x+12,y+56,186,8,'#344660',4);if(amount>0)rect(x+12,y+56,186*amount,8,amount>.5?mint:amount>.2?'#ffc66e':'#ff8191',4)
      }
-     stats(0,10,11);stats(1,164,126);
+     if(ready[0])stats(0,10,11);if(ready[1])stats(1,164,126);
      const lcdTop=Math.min(Math.floor((H-144)*.45),Math.max(0,Math.floor(H*.68)-144));
      let xp=0;
      for(let x=96;x<152;x++){
        const p=4*((lcdTop+92)*160+x);
        if(frame.data[p+2]-frame.data[p]>60)xp++
      }
-     rect(176,196,186,3,'#304460',1);
-     if(xp)rect(176,196,186*xp/56,3,'#7fbeff',1);
-     if(speech&&!root&&!moves){
-       txt('Battle',16,253,20,light,700);
+     if(ready[1])rect(176,196,186,3,'#304460',1);
+     if(ready[1]&&xp)rect(176,196,186*xp/56,3,'#7fbeff',1);
+     if((intro||speech)&&!root&&!moves){
+       txt(r[0x1233]===1?'Wild encounter':'Trainer battle',16,253,20,light,700);
        message(281);
-       if(get(18,16)===242||get(18,17)===242)txt('A    Continue',192,409,14,muted,600,'center')
+       if(get(18,17)===237||get(18,16)===242||get(18,17)===242)txt('A    Continue',192,409,14,muted,600,'center')
      }else if(root){
        let commands=['Fight','Pokémon','Bag','Run'],selected=[get(9,14),get(15,14),get(9,16),get(15,16)].indexOf(240);
        if(selected<0)return false;
@@ -687,7 +722,7 @@ const modernHUD=(()=>{
      }
      if(!session){
        if(!opening)return;
-       rect(0,0,384,448,base);title('NIGHTFALL','Game menu');
+       rect(0,0,384,448,base);if(section==='Battle'){scene()}else title('NIGHTFALL','Game menu');
        output.drawImage(layer,0,0);display(true);session=true;previous=last='';return
      }
      // Keep a complete front buffer during tile-map rebuilds. Release immediately on returning to the world.
@@ -852,7 +887,7 @@ async function install(){
   try{
     await navigator.serviceWorker.register('./worker.js', {scope:'./'});
     await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(reject,12000))]);
-    const cache=await caches.open('nightfall-web-v14');
+    const cache=await caches.open('nightfall-web-v15');
     for(const file of ['index.html','manifest.json','icon.png']){
       if(!(await cache.match(new URL(file,location.href).href)))throw Error();
     }
